@@ -1,27 +1,79 @@
-# 🤖 Assistente Pessoal Local Function Calling
+# BALLIM — Assistente Local com Function Calling
 
-Assistente de IA executado 100% localmente, customizado via `Modelfile` e integrado a um orquestrador em **Python** para execução de ferramentas em tempo real (*Tool Calling*).
+Assistente executado pelo Ollama. O modelo `BALLIM:orquestrado` é usado pelo orquestrador Python, que executa as ferramentas de clima e pesquisa Google. O Open WebUI pode usar o perfil `BALLIM Orquestrado` para executar as mesmas ferramentas.
 
-## ✨ Funcionalidades
+## Requisitos
 
-- **Customização de Comportamento (`Modelfile`):** Prompt de sistema estruturado para raciocínio analítico passo a passo, tarefas cotidianas e prevenção de alucinações.
-- **Clima em Tempo Real:** Integração com API externa (`wttr.in`) acionada automaticamente pelo modelo ao detectar perguntas sobre temperatura ou previsão do tempo.
-- **Pesquisa Web Dinâmica:** Busca de informações atualizadas na internet via `DDGS` (DuckDuckGo Search) para responder sobre notícias, fatos recentes e consultas gerais.
-- **Otimizado para Hardware Doméstico:** Configurado para rodar integralmente em GPUs com **8 GB de VRAM** mantendo alta taxa de tokens por segundo.
+- Ollama instalado e em execução, com `qwen3:8b` disponível para criar os modelos BALLIM.
+- Python 3.10 ou superior.
+- Acesso à internet para as ferramentas de clima e pesquisa.
+- Uma chave da Google Custom Search API e um ID de mecanismo de pesquisa (CSE).
+- Docker Desktop com WSL 2 para executar Open WebUI em contêiner no Windows.
 
-## 🛠️ Tecnologias Utilizadas
+## Ambiente Python
 
-- **[Ollama](https://ollama.com/):** Motor de inferência local.
-- **Modelo Base:** `qwen3:8b` (escolhido pelo equilíbrio entre raciocínio lógico, suporte nativo a *Tool Calling* e desempenho em português).
-- **Python 3:** Orquestração do loop de conversação e execução das ferramentas (`ollama`, `requests`, `ddgs`).
+Na raiz do repositório, instale as dependências no ambiente virtual:
 
-## 💻 Requisitos de Hardware Testados
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
 
-- **GPU:** 8 GB de VRAM (consumo médio de ~6.5 GB com janela de contexto `num_ctx 8192`).
-- **RAM:** 16 GB.
+Configure as credenciais da Google Custom Search API no PowerShell em que vai iniciar o assistente:
 
-## 🚀 Como Executar
+```powershell
+$env:GOOGLE_API_KEY = "sua-chave-da-api"
+$env:GOOGLE_CSE_ID = "seu-id-do-mecanismo-de-pesquisa"
+```
 
-1. **Crie o modelo customizado no Ollama:**
-   ```bash
-   ollama create meu-assistente -f Modelfile
+Crie o modelo com ferramentas uma vez e inicie o orquestrador:
+
+```powershell
+ollama create BALLIM:orquestrado -f .\Modelfile.orquestrado
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\BALLIM.ps1
+```
+
+O `ExecutionPolicy Bypass` acima vale somente para esse processo do PowerShell; não altera a política permanente do Windows. `ollama run BALLIM` inicia somente o modelo de texto: o comando Ollama não fornece as funções Python nem executa as chamadas de ferramentas. Para clima e pesquisa no terminal, use o comando do lançador; ele conversa com `BALLIM:orquestrado` e executa as ferramentas.
+
+## Open WebUI com Docker Desktop
+
+Se o WSL 2 ainda não estiver instalado, abra o PowerShell como administrador e execute:
+
+```powershell
+winget install --id Microsoft.WSL --exact --accept-package-agreements --accept-source-agreements
+wsl --install --no-distribution
+```
+
+Reinicie o Windows se solicitado e inicie o Docker Desktop. Depois, configure as mesmas variáveis `GOOGLE_API_KEY` e `GOOGLE_CSE_ID` no PowerShell e, na raiz do repositório, inicie o servidor de ferramentas Python:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn openwebui_tools:app --app-dir .\Python.3 --host 0.0.0.0 --port 8001
+```
+
+Em outro PowerShell, inicie o Open WebUI:
+
+```powershell
+docker run -d -p 3000:8080 `
+  --add-host=host.docker.internal:host-gateway `
+  -e OLLAMA_BASE_URL=http://host.docker.internal:11434 `
+  -v open-webui:/app/backend/data `
+  --name open-webui --restart always `
+  ghcr.io/open-webui/open-webui:main
+```
+
+Abra `http://localhost:3000`, crie a conta de administrador e, em **Admin Settings → Integrations → Tools**, adicione uma conexão **OpenAPI** com:
+
+```text
+http://host.docker.internal:8001
+```
+
+Use autenticação **None**, verifique a conexão e salve. Em seguida, acesse **Workspace → Models → Create** e crie o perfil `BALLIM Orquestrado` com `BALLIM:orquestrado` como modelo base e `BALLIM Python Tools` selecionado em **Tools**. Salve e defina esse perfil como modelo padrão no seletor de modelos. Servidores globais ficam desativados por padrão em chats que usam o modelo bruto; o perfil os ativa automaticamente.
+
+O servidor Python expõe `obter_clima` e `pesquisar_web` via OpenAPI; o Open WebUI executa as chamadas de ferramenta.
+
+## Ferramentas
+
+- **Clima:** consulta as condições atuais em `wttr.in`.
+- **Pesquisa web:** usa a Google Custom Search JSON API e retorna títulos, resumos e fontes. Configure `GOOGLE_API_KEY` e `GOOGLE_CSE_ID`; sem essas variáveis, a ferramenta informa explicitamente que não está configurada.
+
+As dependências Python estão em [requirements.txt](requirements.txt).
