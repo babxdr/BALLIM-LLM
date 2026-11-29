@@ -1,4 +1,4 @@
-# 🤖 Assistente Pessoal Local com Ollama & Function Calling
+# 🤖 Assistente Pessoal Local Function Calling
 
 Assistente de IA executado 100% localmente, customizado via `Modelfile` e integrado a um orquestrador em **Python** para execução de ferramentas em tempo real (*Tool Calling*).
 
