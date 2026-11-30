@@ -143,19 +143,48 @@ class OrchestrationTests(unittest.TestCase):
     def test_openapi_climate_tool_uses_existing_orchestrator(self) -> None:
         from fastapi.testclient import TestClient
 
-        with patch.object(
-            openwebui_tools,
-            "consultar_clima",
-            return_value="Clima em Curitiba: 18°C",
-        ) as consultar:
+        with (
+            patch.dict(os.environ, {"BALLIM_TOOLS_API_KEY": "test-token"}),
+            patch.object(
+                openwebui_tools,
+                "consultar_clima",
+                return_value="Clima em Curitiba: 18°C",
+            ) as consultar,
+        ):
             response = TestClient(openwebui_tools.app).post(
                 "/obter_clima",
                 json={"cidade": "Curitiba"},
+                headers={"Authorization": "Bearer test-token"},
             )
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"resultado": "Clima em Curitiba: 18°C"})
         consultar.assert_called_once_with("Curitiba")
+
+    def test_openapi_tools_reject_requests_without_bearer_token(self) -> None:
+        from fastapi.testclient import TestClient
+
+        with patch.dict(os.environ, {"BALLIM_TOOLS_API_KEY": "test-token"}):
+            client = TestClient(openwebui_tools.app)
+            for headers in ({}, {"Authorization": "Bearer wrong-token"}):
+                with self.subTest(headers=headers):
+                    response = client.post(
+                        "/pesquisar_web",
+                        json={"consulta": "consulta"},
+                        headers=headers,
+                    )
+
+                    self.assertEqual(response.status_code, 401)
+                    self.assertEqual(response.headers["www-authenticate"], "Bearer")
+
+    def test_openapi_tools_fail_closed_without_configured_token(self) -> None:
+        from fastapi.testclient import TestClient
+
+        with patch.dict(os.environ, {"BALLIM_TOOLS_API_KEY": ""}):
+            response = TestClient(openwebui_tools.app).get("/health")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("não está configurada", response.json()["detail"])
 
 
 if __name__ == "__main__":

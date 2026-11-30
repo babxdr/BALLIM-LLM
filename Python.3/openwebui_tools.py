@@ -1,14 +1,42 @@
-from fastapi import FastAPI
+import hmac
+import os
+
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from Orchestration import obter_clima as consultar_clima
 from Orchestration import pesquisar_web as consultar_web
 
 
+bearer_auth = HTTPBearer(auto_error=False)
+
+
+def require_api_key(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_auth),
+) -> None:
+    expected_key = os.getenv("BALLIM_TOOLS_API_KEY")
+    if not expected_key:
+        raise HTTPException(
+            status_code=503,
+            detail="A autenticação da API de ferramentas não está configurada.",
+        )
+    if credentials is None or not hmac.compare_digest(
+        credentials.credentials,
+        expected_key,
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Token Bearer ausente ou inválido.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
 app = FastAPI(
     title="BALLIM Tools",
     description="Ferramentas de clima e pesquisa web para o modelo BALLIM.",
-    version="1.0.0",
+    version="1.1.0",
+    dependencies=[Depends(require_api_key)],
 )
 
 

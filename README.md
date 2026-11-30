@@ -24,7 +24,10 @@ Configure as credenciais da Google Custom Search API no PowerShell em que vai in
 ```powershell
 $env:GOOGLE_API_KEY = "sua-chave-da-api"
 $env:GOOGLE_CSE_ID = "seu-id-do-mecanismo-de-pesquisa"
+$env:BALLIM_TOOLS_API_KEY = "seu-token-bearer-aleatorio"
 ```
+
+Configure no Open WebUI a autenticação da conexão OpenAPI como **Bearer**, usando o mesmo token. Não coloque esse token no código, no README nem no GitHub.
 
 Crie o modelo com ferramentas uma vez e inicie o orquestrador:
 
@@ -44,7 +47,7 @@ winget install --id Microsoft.WSL --exact --accept-package-agreements --accept-s
 wsl --install --no-distribution
 ```
 
-Reinicie o Windows se solicitado e inicie o Docker Desktop. Depois, configure as mesmas variáveis `GOOGLE_API_KEY` e `GOOGLE_CSE_ID` no PowerShell e, na raiz do repositório, inicie o servidor de ferramentas Python:
+Reinicie o Windows se solicitado e inicie o Docker Desktop. Antes de iniciar o servidor de ferramentas, configure `GOOGLE_API_KEY`, `GOOGLE_CSE_ID` e `BALLIM_TOOLS_API_KEY` nesse PowerShell; o token Bearer deve ser o mesmo configurado na conexão OpenAPI. Na raiz do repositório, inicie o servidor:
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn openwebui_tools:app --app-dir .\Python.3 --host 0.0.0.0 --port 8001
@@ -67,7 +70,7 @@ Abra `http://localhost:3000`, crie a conta de administrador e, em **Admin Settin
 http://host.docker.internal:8001
 ```
 
-Use autenticação **None**, verifique a conexão e salve. Em seguida, acesse **Workspace → Models → Create** e crie o perfil `BALLIM Orquestrado` com `BALLIM:orquestrado` como modelo base e `BALLIM Python Tools` selecionado em **Tools**. Salve e defina esse perfil como modelo padrão no seletor de modelos. Servidores globais ficam desativados por padrão em chats que usam o modelo bruto; o perfil os ativa automaticamente.
+Use autenticação **Bearer** com o valor de `BALLIM_TOOLS_API_KEY`, verifique a conexão e salve. Em seguida, acesse **Workspace → Models → Create** e crie o perfil `BALLIM Orquestrado` com `BALLIM:orquestrado` como modelo base e `BALLIM Python Tools` selecionado em **Tools**. Salve e defina esse perfil como modelo padrão no seletor de modelos. Servidores globais ficam desativados por padrão em chats que usam o modelo bruto; o perfil os ativa automaticamente.
 
 O servidor Python expõe `obter_clima` e `pesquisar_web` via OpenAPI; o Open WebUI executa as chamadas de ferramenta.
 
@@ -77,3 +80,15 @@ O servidor Python expõe `obter_clima` e `pesquisar_web` via OpenAPI; o Open Web
 - **Pesquisa web:** usa a Google Custom Search JSON API e retorna títulos, resumos e fontes. Configure `GOOGLE_API_KEY` e `GOOGLE_CSE_ID`; sem essas variáveis, a ferramenta informa explicitamente que não está configurada.
 
 As dependências Python estão em [requirements.txt](requirements.txt).
+
+## Visualizador 3D da arquitetura
+
+O Ollama deste ambiente não disponibiliza o endpoint de embeddings para o modelo. O visualizador usa, portanto, os metadados reais de arquitetura do `BALLIM:orquestrado` (Qwen3) e desenha uma malha esférica interativa. Os nós representam cabeças de atenção/KV e blocos MLP; as conexões são ilustrativas, não pesos ou ativações reais.
+
+Com o Ollama em execução e o modelo criado, inicie o visualizador em outro PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn architecture_visualizer:app --app-dir .\Python.3 --host 127.0.0.1 --port 8002
+```
+
+Abra `http://127.0.0.1:8002`. O navegador carrega Three.js de um CDN; os metadados do modelo são consultados somente no Ollama local.

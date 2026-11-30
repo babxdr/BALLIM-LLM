@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Arquitetura BALLIM 3D</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, "Segoe UI", sans-serif;
+      background: #080d17;
+      color: #e6edf7;
+      font-synthesis: none;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 70% 0, #142747, #080d17 55%); }
+    header {
+      align-items: center;
+      border-bottom: 1px solid #253149;
+      display: flex;
+      justify-content: space-between;
+      min-height: 76px;
+      padding: 14px 28px;
+    }
+    h1 { font-size: 19px; margin: 0 0 5px; }
+    header p, .muted { color: #9aa9bf; font-size: 13px; margin: 0; }
+    button {
+      background: #1d2b42;
+      border: 1px solid #3b5275;
+      border-radius: 9px;
+      color: #e6edf7;
+      cursor: pointer;
+      font: inherit;
+      padding: 10px 14px;
+    }
+    button:hover { background: #2a3c59; }
+    main { display: grid; gap: 18px; grid-template-columns: 285px minmax(0, 1fr); height: calc(100vh - 77px); padding: 18px; }
+    aside, #scene-wrap { background: #0c1421dd; border: 1px solid #253149; border-radius: 14px; }
+    aside { overflow-y: auto; padding: 20px; }
+    aside h2 { font-size: 15px; margin: 0 0 14px; }
+    #model-name { color: #87c7ff; font-size: 14px; overflow-wrap: anywhere; }
+    .stats { display: grid; gap: 9px; margin: 17px 0 22px; }
+    .stat {
+      background: #111d2e;
+      border: 1px solid #263650;
+      border-radius: 9px;
+      display: flex;
+      justify-content: space-between;
+      padding: 10px;
+    }
+    .stat span:first-child { color: #9aa9bf; font-size: 12px; }
+    .stat strong { font-size: 12px; text-align: right; }
+    .legend { display: grid; gap: 10px; margin: 16px 0; }
+    .legend-row { align-items: center; color: #bbc8d9; display: flex; font-size: 12px; gap: 9px; }
+    .dot { border-radius: 50%; height: 10px; width: 10px; }
+    .notice { border-left: 2px solid #e8ad57; color: #b7c2d2; font-size: 12px; line-height: 1.55; padding-left: 11px; }
+    #status { color: #9aa9bf; font-size: 12px; line-height: 1.5; margin-top: 16px; }
+    #scene-wrap { min-height: 450px; overflow: hidden; position: relative; }
+    #scene { height: 100%; width: 100%; }
+    #tooltip {
+      background: #101b2beF;
+      border: 1px solid #426187;
+      border-radius: 8px;
+      color: #edf4ff;
+      display: none;
+      font-size: 12px;
+      line-height: 1.5;
+      max-width: 260px;
+      padding: 10px 12px;
+      pointer-events: none;
+      position: absolute;
+      z-index: 2;
+    }
+    .scene-hint { bottom: 14px; color: #9aa9bf; font-size: 11px; left: 16px; pointer-events: none; position: absolute; }
+    @media (max-width: 760px) {
+      header { padding: 13px 17px; }
+      main { grid-template-columns: 1fr; height: auto; padding: 12px; }
+      aside { order: 2; }
+      #scene-wrap { height: 62vh; min-height: 390px; order: 1; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Arquitetura do BALLIM em 3D</h1>
+      <p>Estrutura do modelo local, obtida dos metadados do Ollama</p>
+    </div>
+    <button id="refresh" type="button">Atualizar dados</button>
+  </header>
+  <main>
+    <aside>
+      <h2 id="model-name">Carregando modelo…</h2>
+      <div id="stats" class="stats"></div>
+      <h2>Componentes</h2>
+      <div class="legend">
+        <div class="legend-row"><i class="dot" style="background:#e8edf5"></i>Cabeças de atenção</div>
+        <div class="legend-row"><i class="dot" style="background:#89cff0"></i>Cabeças KV</div>
+        <div class="legend-row"><i class="dot" style="background:#ffb68f"></i>Blocos MLP</div>
+        <div class="legend-row"><i class="dot" style="background:#e8ad57"></i>Embeddings de entrada</div>
+        <div class="legend-row"><i class="dot" style="background:#62dbad"></i>Projeção de saída</div>
+        <div class="legend-row"><i class="dot" style="background:#ff6f7a"></i>Fluxo destacado</div>
+      </div>
+      <p class="notice">Malha conceitual baseada na arquitetura real. As conexões são ilustrativas; não representam pesos treinados ou ativações internas.</p>
+      <p id="status" role="status">Conectando ao Ollama local…</p>
+    </aside>
+    <section id="scene-wrap" aria-label="Diagrama 3D interativo da arquitetura">
+      <div id="scene"></div>
+      <div id="tooltip"></div>
+      <div class="scene-hint">Arraste para girar · scroll para zoom · passe o cursor sobre os módulos</div>
+    </section>
+  </main>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+    const sceneHost = document.querySelector("#scene");
+    const tooltip = document.querySelector("#tooltip");
+    const status = document.querySelector("#status");
+    const statsHost = document.querySelector("#stats");
+    const modelName = document.querySelector("#model-name");
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color("#0b1220");
+    scene.fog = new THREE.Fog("#0b1220", 44, 100);
+
+    const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 140);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    sceneHost.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.minDistance = 9;
+    controls.maxDistance = 100;
+    controls.target.set(0, 0, 0);
+
+    scene.add(new THREE.HemisphereLight(0xb9d7ff, 0x182338, 2.2));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.6);
+    keyLight.position.set(12, 24, 15);
+    scene.add(keyLight);
+
+    const raycaster = new THREE.Raycaster();
+    raycaster.params.Points.threshold = 0.16;
+    const pointer = new THREE.Vector2();
+    let hoverTargets = [];
+    let network = new THREE.Group();
+    scene.add(network);
+
+    function addPointCloud(records, color, size) {
+      const positions = new Float32Array(records.length * 3);
+      records.forEach((record, index) => {
+        positions.set(record.position, index * 3);
+      });
+
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      const material = new THREE.PointsMaterial({
+        color,
+        size,
+        sizeAttenuation: true,
+        transparent: true,
+        opacity: 0.94,
+        depthWrite: false
+      });
+      const points = new THREE.Points(geometry, material);
+      points.userData.records = records;
+      network.add(points);
+      hoverTargets.push(points);
+    }
+
+    function addSegments(segments, color, opacity) {
+      const positions = new Float32Array(segments.length * 6);
+      segments.forEach(([start, end], index) => {
+        positions.set(start, index * 6);
+        positions.set(end, index * 6 + 3);
+      });
+
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      network.add(new THREE.LineSegments(
+        geometry,
+        new THREE.LineBasicMaterial({
+          color,
+          transparent: true,
+          opacity,
+          depthWrite: false
+        })
+      ));
+    }
+
+    function addEndpoint(position, color, details) {
+      const marker = new THREE.Mesh(
+        new THREE.SphereGeometry(0.28, 20, 14),
+        new THREE.MeshStandardMaterial({
+          color,
+          emissive: color,
+          emissiveIntensity: 0.55,
+          roughness: 0.28
+        })
+      );
+      marker.position.set(...position);
+      marker.userData.details = details;
+      network.add(marker);
+      hoverTargets.push(marker);
+    }
+
+    function clearScene() {
+      scene.remove(network);
+      network.traverse((object) => {
+        object.geometry?.dispose();
+        if (Array.isArray(object.material)) object.material.forEach((item) => item.dispose());
+        else object.material?.dispose();
+      });
+      hoverTargets = [];
+      network = new THREE.Group();
+      scene.add(network);
+    }
+
+    function showStats(data) {
+      const items = [
+        ["Arquitetura", data.architecture],
+        ["Parâmetros", data.parameter_size],
+        ["Quantização", data.quantization],
+        ["Camadas", data.layers.toLocaleString("pt-BR")],
+        ["Dimensão embedding", data.embedding_length.toLocaleString("pt-BR")],
+        ["Cabeças de atenção", data.attention_heads.toLocaleString("pt-BR")],
+        ["Cabeças KV", data.kv_heads.toLocaleString("pt-BR")],
+        ["Largura do MLP", data.feed_forward_length.toLocaleString("pt-BR")],
+        ["Contexto máximo", data.context_length.toLocaleString("pt-BR")]
+      ];
+      statsHost.replaceChildren(...items.map(([label, value]) => {
+        const row = document.createElement("div");
+        row.className = "stat";
+        const name = document.createElement("span");
+        const metric = document.createElement("strong");
+        name.textContent = label;
+        metric.textContent = value;
+        row.append(name, metric);
+        return row;
+      }));
+    }
+
+    function buildArchitecture(data) {
+      clearScene();
+      const { layers, attention_heads: heads, kv_heads: kvHeads } = data;
+      const radius = 5.2;
+      const queryLayers = [];
+      const kvLayers = [];
+      const queryRecords = [];
+      const kvRecords = [];
+      const mlpRecords = [];
+      const connections = [];
+      const highlighted = [];
+
+      for (let layer = 0; layer < layers; layer += 1) {
+        const latitude = Math.PI * (layer + 0.5) / layers;
+        const ringRadius = radius * Math.sin(latitude);
+        const y = radius * Math.cos(latitude);
+        const twist = layer * 0.13;
+        const queryPositions = [];
+        const kvPositions = [];
+
+        for (let head = 0; head < heads; head += 1) {
+          const angle = 2 * Math.PI * head / heads + twist;
+          const position = [
+            ringRadius * Math.cos(angle),
+            y,
+            ringRadius * Math.sin(angle)
+          ];
+          queryPositions.push(position);
+          queryRecords.push({
+            position,
+            details: `Camada ${layer + 1}/${layers} · cabeça de atenção ${head + 1}/${heads}`
+          });
+        }
+
+        for (let head = 0; head < kvHeads; head += 1) {
+          const angle = 2 * Math.PI * head / kvHeads + twist + 0.04;
+          const position = [
+            ringRadius * 0.72 * Math.cos(angle),
+            y,
+            ringRadius * 0.72 * Math.sin(angle)
+          ];
+          kvPositions.push(position);
+          kvRecords.push({
+            position,
+            details: `Camada ${layer + 1}/${layers} · cabeça KV ${head + 1}/${kvHeads}`
+          });
+        }
+
+        const mlpAngle = twist + Math.PI / 4;
+        const mlpPosition = [
+          ringRadius * 0.52 * Math.cos(mlpAngle),
+          y,
+          ringRadius * 0.52 * Math.sin(mlpAngle)
+        ];
+        mlpRecords.push({
+          position: mlpPosition,
+          details: `Camada ${layer + 1}/${layers} · bloco MLP · largura ${data.feed_forward_length.toLocaleString("pt-BR")}`
+        });
+
+        queryLayers.push(queryPositions);
+        kvLayers.push(kvPositions);
+
+        for (let head = 0; head < heads; head += 1) {
+          connections.push([queryPositions[head], kvPositions[Math.floor(head * kvHeads / heads)]]);
+          connections.push([queryPositions[head], mlpPosition]);
+        }
+
+        if (layer > 0) {
+          const offsets = [0, 1, 3, 7, 13, 21];
+          for (let head = 0; head < heads; head += 1) {
+            for (const offset of offsets) {
+              const previousHead = (head + offset) % heads;
+              connections.push([
+                queryLayers[layer - 1][previousHead],
+                queryPositions[head]
+              ]);
+            }
+          }
+          for (let head = 0; head < kvHeads; head += 1) {
+            connections.push([kvLayers[layer - 1][head], kvPositions[head]]);
+          }
+          const pathHead = 0;
+          const previousPathHead = 0;
+          highlighted.push([
+            queryLayers[layer - 1][previousPathHead],
+            queryPositions[pathHead]
+          ]);
+        }
+      }
+
+      const inputPosition = [0, -radius - 0.9, 0];
+      const outputPosition = [0, radius + 0.9, 0];
+      for (const position of queryLayers[0]) connections.push([inputPosition, position]);
+      for (const position of queryLayers[layers - 1]) connections.push([position, outputPosition]);
+
+      addSegments(connections, "#d5deeb", 0.14);
+      addSegments(highlighted, "#ff6f7a", 0.95);
+      addPointCloud(queryRecords, "#e8edf5", 0.075);
+      addPointCloud(kvRecords, "#89cff0", 0.12);
+      addPointCloud(mlpRecords, "#ffb68f", 0.17);
+      addEndpoint(
+        inputPosition,
+        "#e8ad57",
+        `Embeddings de entrada · ${data.embedding_length.toLocaleString("pt-BR")} dimensões`
+      );
+      addEndpoint(outputPosition, "#62dbad", "Projeção de saída · geração de logits");
+
+      controls.target.set(0, 0, 0);
+      camera.position.set(12, 9, 23);
+      controls.update();
+      modelName.textContent = data.model;
+      showStats(data);
+    }
+
+    function resize() {
+      const bounds = sceneHost.getBoundingClientRect();
+      camera.aspect = bounds.width / bounds.height;
+      camera.updateProjectionMatrix();
+      renderer.setSize(bounds.width, bounds.height);
+    }
+
+    async function loadArchitecture() {
+      status.textContent = "Lendo os metadados do modelo no Ollama…";
+      document.querySelector("#refresh").disabled = true;
+      try {
+        const response = await fetch("/api/architecture");
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Não foi possível carregar a arquitetura.");
+        buildArchitecture(data);
+        status.textContent = "Metadados carregados do Ollama local. Nenhum peso do modelo foi enviado.";
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        document.querySelector("#refresh").disabled = false;
+      }
+    }
+
+    renderer.domElement.addEventListener("pointermove", (event) => {
+      const bounds = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
+      pointer.y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hit = raycaster.intersectObjects(hoverTargets, false)[0];
+      if (!hit) {
+        tooltip.style.display = "none";
+        return;
+      }
+      const record = hit.object.userData.records?.[hit.index];
+      const details = record?.details || hit.object.userData.details;
+      if (!details) {
+        tooltip.style.display = "none";
+        return;
+      }
+      tooltip.textContent = details;
+      tooltip.style.display = "block";
+      const hostBounds = sceneHost.parentElement.getBoundingClientRect();
+      tooltip.style.left = `${Math.min(event.clientX - hostBounds.left + 12, hostBounds.width - 275)}px`;
+      tooltip.style.top = `${Math.max(12, event.clientY - hostBounds.top + 12)}px`;
+    });
+    renderer.domElement.addEventListener("pointerleave", () => { tooltip.style.display = "none"; });
+    window.addEventListener("resize", resize);
+    document.querySelector("#refresh").addEventListener("click", loadArchitecture);
+
+    resize();
+    loadArchitecture();
+    renderer.setAnimationLoop(() => {
+      controls.update();
+      renderer.render(scene, camera);
+    });
+  </script>
+</body>
+</html>
